@@ -32,15 +32,13 @@ The panel updates by itself every few seconds, follows Orca's light or dark them
 | ![The Queue: three decisions to take now, then every open item in lanes by project](assets/queue-dark.webp) | ![The Office in the light theme: a map with one room per project and an avatar per agent](assets/office-light.webp) |
 | ![The Overview in the light theme](assets/overview-light.webp) | ![The Queue in the light theme](assets/queue-light.webp) |
 
-## Install
+## Windows local trial
 
-```sh
-orca plugin install cryptosecco/orca-regia-plugin --json
-```
+This branch requires a prepared migration. Keep the previous plugin installed and disabled. Install only the reviewed full commit of `jjj201200/orca-regia-plugin` using Orca’s Git installer and review the requested permissions. A folder has a different identity.
 
-Orca answers with what the plugin would be granted and a command to approve it. Read that list (it is the one below), then run the command it prints. To try it from a folder while you change it: `orca plugin dev load <folder> --json`.
+Before starting any polling, the worker checks its own import marker. On an empty store it reads the operator-prepared private file `~/.regia-local-trial/approved.json` on Windows. It validates the supported settings, teams, reporting structure, language, paired server selection, display preferences and notification history, then writes and verifies its own storage. The imported server selection can enable paired reads immediately. Missing, unsupported or incomplete input stops activation. A partial import requires review. Keep private snapshots out of source control and remove the input after verification.
 
-Needs Orca 1.4.259 or newer. English only, for now.
+Requires Orca 1.4.259 or newer. The panel supports English and Simplified Chinese.
 
 ## With a paired Orca server
 
@@ -76,8 +74,8 @@ It asks Orca for six capabilities:
 
 | Capability | Used for |
 |---|---|
-| `workspace:read` | listing workspaces, to take you to one on a click; hearing when one changes |
-| `agent:read` | hearing when an agent's status changes. The CLI is read on the plugin's own timer, so an event does not start a read of its own |
+| `workspace:read` | listing workspaces and checking a terminal in its workspace on a click, hearing when a workspace changes |
+| `agent:read` | checking the agent on a terminal click, hearing when an agent's status changes. The CLI is read on the plugin's own timer, so an event does not start a read of its own |
 | `workspace:write` | the click: show a workspace, focus a terminal, show the right sidebar. Nothing else is written |
 | `notifications:show` | the desktop notification; a setting turns it off |
 | `storage:own` | remembering which waits you were already told about, which lanes you collapsed, which bot receives your choices, which paired servers you read, the colour template and how platform and model show, which choices were already sent, the teams you corrected by hand and which bots were seen writing to each other, the hierarchy, and which bot was already sent which rule |
@@ -101,6 +99,8 @@ One command writes, and only when you picked a bot, or "the bot that asked", in 
 A second command writes, and only when you click **Apply to bots…** in the Hierarchy view, read the preview and confirm it: `orca orchestration send --from regia --to bot:<id> --type status --subject "Regia · hierarchy rules" --body-file -`, once for each bot that has a level. It sends that bot a status message in its Home chat with its rule: its team and level, who it reports to, who it must not write to directly, who reports to it. The body goes on standard input; the names in it are cut to one line each. A bot that already got the same rule is not sent it again (the plugin keeps a fingerprint of the last rule sent to each bot in its storage). It is a message, not a setting: Regia changes no file of any bot. See "Teams and hierarchy".
 
 ### What a click opens
+
+In **Overview** or on a bot's **Office** card, use **open terminal** beside the session you want. The list includes terminal agents in the bot's home and its named workspaces. **Open chat** stays separate. On each terminal click Regia checks the local workspace, terminal and agent again with `workspace.list`, `terminal.list` and `agents.list`. It only asks the desktop to focus that exact pane. If the agent changed, refresh and try again. Paired hosts, unavailable handles and unverified sessions cannot be focused here. Regia never substitutes another tab or starts a terminal.
 
 A click on an agent, a workspace or a terminal goes through Orca's plugin API (`terminal.focus`, `workspace.open`). A click on a chat link ("open chat", "answer in <bot>'s chat", a bot in the Office or in the diagram) runs one more command of the fixed list, and only then: `orca bot chats open <chat id> --bot <bot id> --focus`. It gives that chat its tab in the bot's workspace again, also when Orca had closed it, and brings it to the front. It sends nothing to the bot. The bot's id comes from `bot list`, the chat id from `bot chats` (the bot's Home chat) or from the item you are answering; each must have the shape of an id, or the command does not run. For a bot on a paired server the command carries `--environment <server>`, and the bot's workspace is opened too. If Orca does not have the command yet (it is missing from older versions), refuses or does not answer within 10 seconds, the click opens the bot's workspace as it did before 0.9.7, and a note on screen says why.
 

@@ -397,11 +397,13 @@ const TESTI = {
   bot: {
     tag: 'bot',
     openChat: 'open chat ›',
+    remoteTerminal: 'Open the terminal on its paired host.',
+    noTerminal: 'No terminal available.',
     stateNotUpdated: 'The state file is not being updated',
     stateNoSession: 'The state file has no session for this bot',
     cannotRead: (perche) => `${perche}: model, effort, context and cache cannot be read.`,
     cliDown: 'The Orca CLI is not answering: only this bot\'s session shows, as the state file reports it. Items, workers and automations come back as soon as the CLI answers.',
-    rows: { now: 'now', items: 'items', spawned: 'spawned', next: 'next', said: 'said' },
+    rows: { terminals: 'terminals', now: 'now', items: 'items', spawned: 'spawned', next: 'next', said: 'said' },
     followingWorker: (titolo, dur) => `following worker «${titolo}»${dur ? `, for ${dur}` : ''}`,
     inProgressTitle: (titolo) => `in progress: ${titolo}`,
     lastRequest: (ago) => `<span class="muto">last request${ago ? ` (${ago})` : ''}:</span>`,
@@ -700,8 +702,10 @@ const TESTI = {
     skipHide: CLICK + 'hide its line',
     treeLegendReports: 'reports to',
     treeLegendTeam: 'team',
+    teamsAria: (team, bot) => `Teams: you, ${team}, ${bot}. Nodes can be clicked.`,
+    teamsHelp: 'Each frame groups a team. Lines inside a frame connect the queue holder to its teammates. Blue shows recent activity. Set levels in Hierarchy to show reporting relationships.',
     treeAria: (team, bot) => `Hierarchy: you, ${team}, ${bot}. Nodes can be clicked.`,
-    treeHelp: 'One frame per team. Inside, each bot hangs under the bots it reports to; the top row reports to you. A red tag on a card is something outside the rules: “↗ You” is a bot that asked you directly instead of its lead, “↗” and a name is a message to a bot it may not write to. Point at the card, or reach it with Tab, and a red line runs from who wrote to who received; click the tag to keep the line shown. Change teams and levels in the Hierarchy view.'
+    treeHelp: 'One frame per team. Bots on the first assigned level report to you. The other levels report to the one above. A level can wrap onto several rows. Blue between bots shows recent messages. Bots without a level have a dashed outline. A red tag on a card is something outside the rules: “↗ You” is a bot that asked you directly instead of its lead, “↗” and a name is a message to a bot it may not write to. Point at the card, or reach it with Tab, and a red line runs from who wrote to who received; click the tag to keep the line shown. Change teams and levels in the Hierarchy view.'
   },
 
   // Messages of the glue (regia.js), and the fixed words of the page (index.html).
@@ -717,6 +721,7 @@ const TESTI = {
     errorWord: 'error',
     workerDownStale: 'The worker is not answering: what you see is the last data read.',
     openChatFallback: 'Cannot open the chat in Orca: taking you to its card.',
+    terminalUnavailable: 'Cannot focus this terminal. Refresh and try again in the Orca desktop app.',
     cannotOpen: 'Cannot open it in Orca.',
     questionChanged: 'This question has just changed: nothing was sent. Look at the card again.',
     workerSlow: 'the worker took too long. Check the chat before trying again: the choice may have reached it.',

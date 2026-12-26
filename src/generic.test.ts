@@ -291,6 +291,7 @@ test('only two designated peers gain contact, in both directions, without changi
   }
   const tree = (g: typeof old) => V.flusso({ ...q, gerarchia: g, violazioni: violazioni(g, team, q.bot, q.messaggi) }, NOW).albero
   const before = tree(old), after = tree(marked)
+  assert.ok(before && after)
   assert.deepEqual(after.team, before.team)
   assert.deepEqual(after.fuori, before.fuori.filter((v) => !(v.da === atlas.id && v.a === nova.id) && !(v.da === nova.id && v.a === atlas.id)))
   assert.equal(before.fuori.length - after.fuori.length, 2)
@@ -319,7 +320,8 @@ test('peer designations stay with members of one level and can be cleared', asyn
   const q = peerTeams(), { atlas, echo, nova, pixel } = BOTS
   assert.equal(G.leadPariCambiato(q, pixel.id, true), null)
   const one = G.leadPariCambiato(q, atlas.id, true)
-  assert.equal(puoScrivere(one, q.team, atlas.id, nova.id), false)
+  assert.ok(one)
+  assert.equal(puoScrivere({ ...one, salvata: q.gerarchia.salvata }, q.team, atlas.id, nova.id), false)
   one.livelli[2].leadPari.push(atlas.id, echo.id, pixel.id, null)
   q.gerarchia = gerarchiaDa(one)!
   assert.deepEqual(q.gerarchia.livelli[2].leadPari, [atlas.id])
@@ -336,11 +338,14 @@ test('the hierarchy saves and reloads both marks, previews the rule and sends no
   await a.worker.request('regia.aggiorna')
   for (const b of [BOTS.atlas, BOTS.nova]) {
     const gerarchia = G.leadPariCambiato(q, b.id, true)
-    q.gerarchia = (await a.worker.request('regia.gerarchia.salva', { gerarchia })).gerarchia
+    const result = await a.worker.request('regia.gerarchia.salva', { gerarchia })
+    assert.ok('gerarchia' in result && result.gerarchia)
+    q.gerarchia = result.gerarchia
   }
   await a.worker.deactivate()
   const g = finte(), { worker } = await monta(g, {}, a.host.data().storage)
   const saved = await worker.request('regia.gerarchia.leggi')
+  assert.ok(saved.gerarchia)
   assert.deepEqual(saved.gerarchia.livelli[2].leadPari, [BOTS.atlas.id, BOTS.nova.id])
   const anteprima = await worker.request('regia.gerarchia.applica', {})
   const html = G.gerarchia({ ...q, ...saved }, NOW, { ger: { anteprima } })
@@ -348,8 +353,10 @@ test('the hierarchy saves and reloads both marks, previews the rule and sends no
   assert.match(html, /Other teams: write only to their leads \(Atlas\)\./)
   const gerarchia = G.leadPariCambiato(q, BOTS.nova.id, false)
   await worker.request('regia.gerarchia.salva', { gerarchia })
-  assert.deepEqual((await worker.request('regia.gerarchia.leggi')).gerarchia.livelli[2].leadPari, [BOTS.atlas.id])
-  assert.notEqual((await worker.request('regia.gerarchia.applica', {})).impronta, anteprima.impronta)
+  assert.deepEqual((await worker.request('regia.gerarchia.leggi')).gerarchia?.livelli[2].leadPari, [BOTS.atlas.id])
+  const updated = await worker.request('regia.gerarchia.applica', {})
+  assert.ok('impronta' in updated && 'impronta' in anteprima)
+  assert.notEqual(updated.impronta, anteprima.impronta)
   assert.deepEqual([...f.invii, ...g.invii], [])
 })
 
@@ -1924,6 +1931,63 @@ test('a bot of a server with the same name as one here keeps its own workspaces,
   assert.deepEqual(q.coda.voci.filter((v: any) => v.bot === 'Atlas (hub)').map((v: any) => v.uid), [CLIC.item])
 })
 
+// ---------- the shared Overview / Flows diagram ----------
+
+test('a team is a frame, not an extra bot or a reporting rule', async () => {
+  const V = await import('../panel/viste.js')
+  const G = await import('../panel/gerarchia.js')
+  const { teamDa } = await import('./norma')
+  const options = { codaBot: BOTS.atlas.name }
+  const manuali = teamDa(G.botSpostato(quadro(options), BOTS.bolt.id, G.NUOVO_TEAM, NOW))
+  const q = quadro(options, { squadre: { manuali } })
+  assert.equal(q.team?.length, 2)
+  const html = V.diagramma(q, NOW, { larghezzaDiagramma: 900 })
+  assert.equal(html.match(/class="banda"/g)?.length, 2)
+  assert.equal(html.match(/class="nodo /g)?.length, q.bot.length + 1)
+  assert.equal(/reports to/i.test(html), false)
+  // A message and its reply share a single link. Team membership alone adds none to the isolated bot.
+  const links = html.match(/<path class="tocco"[^>]*>/g) ?? []
+  assert.equal(links.filter((s) => s.includes(BOTS.nova.name)).length, 1)
+  assert.ok(!links.some((s) => s.includes(BOTS.bolt.name)))
+})
+
+test('the same hierarchy wraps without losing peers, unassigned bots, actions or agent markers', async () => {
+  const V = await import('../panel/viste.js')
+  const G = await import('../panel/gerarchia.js')
+  const { gerarchiaDa } = await import('./norma')
+  const base = quadro()
+  const gerarchia = gerarchiaDa(G.presetTreLivelli(base), NOW)
+  const q = quadro({}, { squadre: { gerarchia } })
+  const heights: number[] = []
+  for (const larghezzaDiagramma of [260, 340, 580, 900]) {
+    const opts = { larghezzaDiagramma }
+    const html = V.diagramma(q, NOW, opts)
+    assert.ok(V.panoramica(q, NOW, opts).includes(html) && V.flussi(q, NOW, opts).includes(html))
+    const reorder = { ...q, messaggi: [...q.messaggi].reverse() }
+    assert.equal(V.diagramma(reorder, NOW, opts), html)
+    assert.equal(html.match(/class="figlio /g)?.length, q.bot.flatMap((b) => b.figli ?? []).length)
+    const [, width, height] = html.match(/viewBox="0 0 (\d+) (\d+)"/)!.map(Number)
+    heights.push(height)
+    assert.equal(width, larghezzaDiagramma)
+    const cards = [...html.matchAll(/<g class="nodo [^>]*><rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/g)]
+    assert.equal(cards.length, q.bot.length + 1)
+    const boxes = cards.map((m) => m.slice(1).map(Number))
+    for (const [i, [x, y, w, h]] of boxes.entries()) {
+      assert.ok(x >= 0 && y >= 0 && x + w <= width && y + h <= height)
+      for (const [a, b, u, v] of boxes.slice(0, i)) assert.ok(x + w <= a || a + u <= x || y + h <= b || b + v <= y)
+      if (i) assert.match(cards[i][0], /role="button" tabindex="0".*aria-label="[^"]*reports to/)
+      if (i > 1) assert.ok(y > boxes[1][1] + boxes[1][3])
+    }
+  }
+  assert.ok(heights[0] > heights[1] && heights[1] > heights[3])
+  const other = gerarchiaDa(G.botNelLivello(q, BOTS.echo.id, 1), NOW)
+  const peers = quadro({}, { squadre: { gerarchia: other } })
+  const partial = gerarchiaDa(G.botNelLivello(peers, BOTS.sage.id, G.SENZA_LIVELLO), NOW)
+  const html = V.diagramma(quadro({}, { squadre: { gerarchia: partial } }), NOW, { larghezzaDiagramma: 340 })
+  assert.ok(html.includes('reports to ' + BOTS.atlas.name + ', ' + BOTS.echo.name))
+  assert.ok(html.includes('no level'))
+})
+
 // ---------- the panel never trusts a text it shows ----------
 
 // ---------- the optional state file, when it stops being written ----------
@@ -2472,6 +2536,102 @@ function conItem(items: any[], altri: any[] = []) {
 const itemDemo = (n: number, text: string, extra: Record<string, unknown> = {}) => ({ uid: `demo-cb-${n}`, number: n, title: `Demo item ${n}`, status: 'needs_you', chat: { id: `demo-chat-${n}`, title: `Demo chat ${n}` }, question: { eventId: `ev-cb-${n}`, text }, links: [], lastActivityAt: NOW - 10_000, createdAt: NOW - 60_000, ...extra })
 /** The `data-apri` targets of the buttons with that class, decoded. */
 const bersagli = (html: string, classe: string) => [...html.matchAll(new RegExp(`<button type="button" class="${classe}" data-apri="([^"]*)"`, 'g'))].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"')))
+
+test('bot cards offer individual terminal sessions in the home and a project, separate from chats', async () => {
+  const V = await import('../panel/viste.js')
+  const q = eightQuadro()
+  for (const s of q.schede) s.terminali = s.agenti.filter((a) => a.terminale?.startsWith('term_')).length
+  const bot = q.bot.find((b) => b.nome === 'Bot2')!
+  const azioni = (html: string) => bersagli(html, 'collega terminale')
+  const scelte = azioni(V.tabelle(q, NOW))
+  assert.deepEqual(scelte.map((b) => [b.percorso, b.terminale]), [[bot.casaPercorso, 'term_wb2'], ['~/work/alpha', 'term_alpha']])
+  assert.deepEqual(azioni(V.ufficio(q, NOW, { scelto: 'bot:Bots/Bot2' })), scelte)
+  const casa = q.schede.find((s) => s.percorso === bot.casaPercorso)!
+  casa.agenti.at(-1)!.terminale = null
+  assert.deepEqual(azioni(V.tabelle(q, NOW)), scelte.slice(1))
+  assert.ok(V.tabelle(q, NOW).includes('No terminal available.'))
+})
+
+test('terminal clicks recheck the local workspace, pane and agent, without a workspace fallback', async () => {
+  const f = finte()
+  const righe = (f.cli['worktree ps --limit 300'] as any).worktrees
+  const web = righe.find((w: any) => w.liveTerminalCount === 2)
+  const [prima, seconda] = web.agents
+  const workspace = { id: web.repo, name: web.displayName, path: web.path, kind: 'worktree', branch: web.branch, hostId: 'local' }
+  web.worktreeId = workspace.id
+  web.terminalVerdict = 'live'
+  prima.hasLivePty = seconda.hasLivePty = true
+  const workspaces = [workspace]
+  const terminals = web.agents.map((a: any) => ({ id: a.address }))
+  const agents = web.agents.map((a: any) => ({ terminalId: a.address, title: a.conversationName, agent: a.agentType, state: a.state, stateStartedAt: a.stateStartedAt }))
+  let focused = true, truncated = false
+  let attesa: Promise<void> | null = null
+  let segnala: (() => void) | undefined
+  const host = mockHost({
+    results: {
+      'workspace.list': () => ({ workspaces, truncated: false }),
+      'terminal.list': async () => {
+        segnala?.()
+        await attesa
+        return { terminals, truncated }
+      },
+      'agents.list': () => ({ agents }),
+      'terminal.focus': () => ({ focused }),
+      'workspace.open': { opened: true }, 'notifications.show': { delivered: true }, 'statusBar.update': { ok: true }
+    }
+  })
+  const worker = checked(await mountWorker({ default: (orca) => avvia(orca, f.dip), deactivate }, { host }))
+  attivo = worker
+  const q = await worker.request('regia.aggiorna')
+  const percorso = q.schede.find((s) => s.progetto === web.repo)!.percorso
+  const clic = { percorso, terminale: seconda.address, da: seconda.stateStartedAt }
+  const apri = (b = clic) => worker.request('regia.apri', b)
+  const lanci = f.lanci.length
+  assert.deepEqual(host.callsOf('terminal.focus'), [])
+  assert.deepEqual(await apri(), { aperto: true, come: 'terminale' })
+  assert.deepEqual(host.callsOf('terminal.list'), [{ workspaceId: web.repo }])
+  assert.deepEqual(host.callsOf('agents.list'), [{ workspaceId: web.repo }])
+  for (const b of [{ ...clic, server: 'hub' }, { ...clic, chat: BOTS.nova.home }, { ...clic, terminale: righe[0].agents[0].address }, { ...clic, terminale: '' }, { ...clic, terminale: null }, { ...clic, percorso: HOME }, { ...clic, da: prima.stateStartedAt }]) {
+    assert.equal((await apri(b)).aperto, false)
+  }
+  workspaces.push({ ...workspace, hostId: 'runtime:hub-id' })
+  assert.equal((await apri()).aperto, false)
+  workspaces.pop()
+  workspace.hostId = 'runtime:hub-id'
+  assert.equal((await apri()).aperto, false)
+  workspace.hostId = 'local'
+  workspace.id = web.displayName
+  assert.equal((await apri()).aperto, false)
+  workspace.id = web.repo
+  truncated = true
+  assert.equal((await apri()).aperto, false)
+  truncated = false
+  const pane = terminals.pop()
+  assert.equal((await apri()).aperto, false)
+  terminals.push(pane)
+  agents[1].stateStartedAt = prima.stateStartedAt
+  assert.equal((await apri()).aperto, false)
+  agents[1].stateStartedAt = seconda.stateStartedAt
+  assert.deepEqual(host.callsOf('terminal.focus'), [{ terminalId: seconda.address }])
+  focused = false
+  assert.equal((await apri()).aperto, false)
+  assert.equal(host.callsOf('terminal.focus').length, 2)
+  // Two clicks race: the older request must not take focus back after the newer one.
+  focused = true
+  let continua!: () => void
+  attesa = new Promise<void>((ok) => { continua = ok })
+  const iniziata = new Promise<void>((ok) => { segnala = ok })
+  const primaRichiesta = apri()
+  await iniziata
+  attesa = null
+  const secondaRichiesta = apri({ percorso, terminale: prima.address, da: prima.stateStartedAt })
+  continua()
+  assert.equal((await primaRichiesta).aperto, false)
+  assert.equal((await secondaRichiesta).aperto, true)
+  assert.deepEqual(host.callsOf('terminal.focus').slice(2), [{ terminalId: prima.address }])
+  assert.deepEqual(host.callsOf('workspace.open'), [])
+  assert.equal(f.lanci.length, lanci)
+})
 
 test('an item that mentions a Create bot card gets a callout whose button opens the bot in Orca like any item, and says so', async () => {
   // A bot with the proposed name already exists: nothing claims it was created.

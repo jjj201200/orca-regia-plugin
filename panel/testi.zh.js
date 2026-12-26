@@ -381,11 +381,13 @@ export const ZH = {
   bot: {
     tag: 'Bot',
     openChat: '打开聊天 ›',
+    remoteTerminal: '请在配对主机上打开终端。',
+    noTerminal: '没有可用的终端。',
     stateNotUpdated: '状态文件没有在更新',
     stateNoSession: '状态文件里没有这个 Bot 的会话',
     cannotRead: (perche) => `${perche}：无法读取模型、推理强度、上下文和缓存。`,
     cliDown: 'Orca CLI 没有响应：只显示状态文件报告的这个 Bot 的会话。CLI 恢复后，事项、Worker 和自动化就会回来。',
-    rows: { now: '当前', items: '事项', spawned: '已启动', next: '接下来', said: '最近说' },
+    rows: { terminals: '终端', now: '当前', items: '事项', spawned: '已启动', next: '接下来', said: '最近说' },
     followingWorker: (titolo, dur) => `正在跟进 Worker «${titolo}»${dur ? `，已 ${dur}` : ''}`,
     inProgressTitle: (titolo) => `进行中：${titolo}`,
     lastRequest: (ago) => `<span class="muto">上一个请求${ago ? `（${ago}）` : ''}：</span>`,
@@ -672,8 +674,10 @@ export const ZH = {
     skipHide: CLICK + '隐藏它的连线',
     treeLegendReports: '汇报给',
     treeLegendTeam: '团队',
+    teamsAria: (team, bot) => `团队：你、${team}、${bot}。节点可以点击。`,
+    teamsHelp: '每个框代表一个团队。框内的连线连接管理队列的 Bot 和同组成员。蓝色表示近期活动。要查看汇报关系，请在“层级结构”中设置层级。',
     treeAria: (team, bot) => `层级结构：你、${team}、${bot}。节点可以点击。`,
-    treeHelp: '每个团队一个框。框内，每个 Bot 挂在它汇报对象的下方；最上面一行向你汇报。卡片上的红色标签表示规则之外的情况：“↗ 你”是某个 Bot 没有找它的负责人而直接问了你，“↗”加名字是它给不应写消息的 Bot 发了消息。把鼠标移到卡片上，或用 Tab 键选中它，就会出现一条从发送方到接收方的红线；点击标签可让这条线一直显示。团队和层级在“层级结构”视图里修改。'
+    treeHelp: '每个团队一个框。团队中已分配层级的 Bot，最高层向你汇报，其余向上一层汇报。同一层可以分成多行。Bot 之间的蓝线表示近期有消息往来。虚线框表示尚未分配层级。卡片上的红色标签表示规则之外的情况：“↗ 你”是某个 Bot 没有找它的负责人而直接问了你，“↗”加名字是它给不应写消息的 Bot 发了消息。把鼠标移到卡片上，或用 Tab 键选中它，就会出现一条从发送方到接收方的红线；点击标签可让这条线一直显示。团队和层级在“层级结构”视图里修改。'
   },
 
   pannello: {
@@ -688,6 +692,7 @@ export const ZH = {
     errorWord: '错误',
     workerDownStale: 'worker 进程没有响应：你看到的是上次读取的数据。',
     openChatFallback: '无法在 Orca 中打开聊天：已带你到它的卡片。',
+    terminalUnavailable: '无法切换到这个终端。请在 Orca 桌面端刷新后重试。',
     cannotOpen: '无法在 Orca 中打开。',
     questionChanged: '这个问题刚刚变了：没有发送任何内容。请再看一下卡片。',
     workerSlow: 'worker 进程耗时过长。重试之前请先查看聊天：选择可能已经送达。',

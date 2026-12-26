@@ -3,12 +3,12 @@
   "id": "regia",
   "name": "Regia",
   "version": "0.9.7",
-  "description": "A control room for your Orca bots: what waits on you, the queue, teams, who reports to whom and how work flows to pull requests. An optional state file adds context use. Read-only, unless you pick a bot for the answers you click or confirm sending bots their hierarchy rule. Paired servers start off.",
+  "description": "A control room for your Orca bots: what waits on you, the queue, teams, who reports to whom and how work flows to pull requests. An optional state file adds context use. Read-only, unless you pick a bot for the answers you click or confirm sending bots their hierarchy rule. Windows trial imports an approved local snapshot including paired server preferences.",
   "author": {
     "name": "cryptosecco"
   },
   "license": "MIT",
-  "repository": "https://github.com/cryptosecco/orca-regia-plugin",
+  "repository": "https://github.com/jjj201200/orca-regia-plugin",
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/overview-dark.webp",
