@@ -1823,6 +1823,63 @@ test('a bot of a server with the same name as one here keeps its own workspaces,
   assert.deepEqual(q.coda.voci.filter((v: any) => v.bot === 'Atlas (hub)').map((v: any) => v.uid), [CLIC.item])
 })
 
+// ---------- the shared Overview / Flows diagram ----------
+
+test('a team is a frame, not an extra bot or a reporting rule', async () => {
+  const V = await import('../panel/viste.js')
+  const G = await import('../panel/gerarchia.js')
+  const { teamDa } = await import('./norma')
+  const options = { codaBot: BOTS.atlas.name }
+  const manuali = teamDa(G.botSpostato(quadro(options), BOTS.bolt.id, G.NUOVO_TEAM, NOW))
+  const q = quadro(options, { squadre: { manuali } })
+  assert.equal(q.team?.length, 2)
+  const html = V.diagramma(q, NOW, { larghezzaDiagramma: 900 })
+  assert.equal(html.match(/class="banda"/g)?.length, 2)
+  assert.equal(html.match(/class="nodo /g)?.length, q.bot.length + 1)
+  assert.doesNotMatch(html, /reports to/i)
+  // A message and its reply share a single link. Team membership alone adds none to the isolated bot.
+  const links = html.match(/<path class="tocco"[^>]*>/g) ?? []
+  assert.equal(links.filter((s) => s.includes(BOTS.nova.name)).length, 1)
+  assert.ok(!links.some((s) => s.includes(BOTS.bolt.name)))
+})
+
+test('the same hierarchy wraps without losing peers, unassigned bots, actions or agent markers', async () => {
+  const V = await import('../panel/viste.js')
+  const G = await import('../panel/gerarchia.js')
+  const { gerarchiaDa } = await import('./norma')
+  const base = quadro()
+  const gerarchia = gerarchiaDa(G.presetTreLivelli(base), NOW)
+  const q = quadro({}, { squadre: { gerarchia } })
+  const heights: number[] = []
+  for (const larghezzaDiagramma of [260, 340, 580, 900]) {
+    const opts = { larghezzaDiagramma }
+    const html = V.diagramma(q, NOW, opts)
+    assert.ok(V.panoramica(q, NOW, opts).includes(html) && V.flussi(q, NOW, opts).includes(html))
+    const reorder = { ...q, messaggi: [...q.messaggi].reverse() }
+    assert.equal(V.diagramma(reorder, NOW, opts), html)
+    assert.equal(html.match(/class="figlio /g)?.length, q.bot.flatMap((b) => b.figli ?? []).length)
+    const [, width, height] = html.match(/viewBox="0 0 (\d+) (\d+)"/)!.map(Number)
+    heights.push(height)
+    assert.equal(width, larghezzaDiagramma)
+    const cards = [...html.matchAll(/<g class="nodo [^>]*><rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/g)]
+    assert.equal(cards.length, q.bot.length + 1)
+    const boxes = cards.map((m) => m.slice(1).map(Number))
+    for (const [i, [x, y, w, h]] of boxes.entries()) {
+      assert.ok(x >= 0 && y >= 0 && x + w <= width && y + h <= height)
+      for (const [a, b, u, v] of boxes.slice(0, i)) assert.ok(x + w <= a || a + u <= x || y + h <= b || b + v <= y)
+      if (i) assert.match(cards[i][0], /role="button" tabindex="0".*aria-label="[^"]*reports to/)
+      if (i > 1) assert.ok(y > boxes[1][1] + boxes[1][3])
+    }
+  }
+  assert.ok(heights[0] > heights[1] && heights[1] > heights[3])
+  const other = gerarchiaDa(G.botNelLivello(q, BOTS.echo.id, 1), NOW)
+  const peers = quadro({}, { squadre: { gerarchia: other } })
+  const partial = gerarchiaDa(G.botNelLivello(peers, BOTS.sage.id, G.SENZA_LIVELLO), NOW)
+  const html = V.diagramma(quadro({}, { squadre: { gerarchia: partial } }), NOW, { larghezzaDiagramma: 340 })
+  assert.ok(html.includes('reports to ' + BOTS.atlas.name + ', ' + BOTS.echo.name))
+  assert.ok(html.includes('no level'))
+})
+
 // ---------- the panel never trusts a text it shows ----------
 
 // ---------- the optional state file, when it stops being written ----------

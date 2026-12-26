@@ -184,6 +184,18 @@ document.addEventListener('error', (evento) => {
   disegna()
 }, true)
 
+// La larghezza utile del diagramma (bordo e imbottitura esclusi), a passi di 80.
+// Una nuova altezza, per esempio dopo un aggiornamento, non richiede un altro disegno.
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(([voce]) => {
+    const utile = voce.contentRect.width - 14
+    const w = Math.max(260, 260 + 80 * Math.round((utile - 260) / 80))
+    if (w === scelte.larghezzaDiagramma) return
+    scelte.larghezzaDiagramma = w
+    if (vista === 'panoramica' || vista === 'flussi') disegna()
+  }).observe($('vista'))
+}
+
 function disegna() {
   if (!quadro) return
   // Le poche frasi fisse che il worker scrive nei dati vanno nella lingua scelta; i clic lavorano sul quadro com'è.

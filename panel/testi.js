@@ -698,8 +698,10 @@ const TESTI = {
     skipHide: CLICK + 'hide its line',
     treeLegendReports: 'reports to',
     treeLegendTeam: 'team',
+    teamsAria: (team, bot) => `Teams: you, ${team}, ${bot}. Nodes can be clicked.`,
+    teamsHelp: 'Each frame groups a team. Lines inside a frame connect the queue holder to its teammates. Blue shows recent activity. Set levels in Hierarchy to show reporting relationships.',
     treeAria: (team, bot) => `Hierarchy: you, ${team}, ${bot}. Nodes can be clicked.`,
-    treeHelp: 'One frame per team. Inside, each bot hangs under the bots it reports to; the top row reports to you. A red tag on a card is something outside the rules: “↗ You” is a bot that asked you directly instead of its lead, “↗” and a name is a message to a bot it may not write to. Point at the card, or reach it with Tab, and a red line runs from who wrote to who received; click the tag to keep the line shown. Change teams and levels in the Hierarchy view.'
+    treeHelp: 'One frame per team. Bots on the first assigned level report to you. The other levels report to the one above. A level can wrap onto several rows. Blue between bots shows recent messages. Bots without a level have a dashed outline. A red tag on a card is something outside the rules: “↗ You” is a bot that asked you directly instead of its lead, “↗” and a name is a message to a bot it may not write to. Point at the card, or reach it with Tab, and a red line runs from who wrote to who received; click the tag to keep the line shown. Change teams and levels in the Hierarchy view.'
   },
 
   // Messages of the glue (regia.js), and the fixed words of the page (index.html).
