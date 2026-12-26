@@ -275,7 +275,7 @@ export type Messaggio = {
  * `chat`: l'id di una chat del bot `bot` (la sua Home, o quella di un item). Con tutti e due il clic apre quella chat e non
  * solo la casa del bot; senza, o se Orca non ci riesce, vale il resto.
  */
-export type Bersaglio = { percorso: string | null; terminale: string | null; server?: string; bot?: string; chat?: string }
+export type Bersaglio = { percorso: string | null; terminale: string | null; da?: number; server?: string; bot?: string; chat?: string }
 
 export type Attesa = {
   /** Stabile finché la stessa cosa aspetta: serve a non ripetere l'avviso. */

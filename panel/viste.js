@@ -119,7 +119,7 @@ export function nellaLingua(q) {
 export const comeSiLegge = (testo) => `<details class="nota"><summary>${T.howToRead}</summary><p>${testo}</p></details>`
 
 /** Il bersaglio di un clic: la cartella, il terminale e, se la cosa sta su un server abbinato, quel server. */
-const doveVa = (b) => ({ percorso: b.percorso || null, terminale: b.terminale || null, ...(b.server ? { server: b.server } : {}), ...((b.server || b.chat) && b.bot ? { bot: b.bot } : {}), ...(b.chat && b.bot ? { chat: b.chat } : {}) })
+const doveVa = (b) => ({ percorso: b.percorso || null, terminale: b.terminale || null, ...(b.terminale && b.da != null ? { da: b.da } : {}), ...(b.server ? { server: b.server } : {}), ...((b.server || b.chat) && b.bot ? { bot: b.bot } : {}), ...(b.chat && b.bot ? { chat: b.chat } : {}) })
 /** C'è dove andare: una cartella, un terminale, un bot di un server abbinato (la sua casa la trova il worker), o una chat di un bot. */
 const siApre = (b) => Boolean(b && (b.percorso || b.terminale || (b.bot && (b.server || b.chat))))
 /** Attributi di un elemento che, cliccato, porta Orca su una scheda o un terminale. */
@@ -1728,6 +1728,27 @@ const titoloPulito = (q, b, item) => {
 /** Su cosa gira un bot: il tipo di agente lo dice Orca; modello e sforzo solo la sua sessione nel file di stato. */
 const suCosaBot = (b, s, q) => suCosa({ agente: b.agente || (s ? s.agente : ''), modello: s ? s.modello : '', sforzo: s ? s.sforzo : '' }, q)
 
+// Le sessioni della casa possono essere raccolte in un solo avatar. Qui si
+// possono scegliere tutte, anche oltre i primi sei figli della scheda.
+function terminaliBot(b, q) {
+  const righe = []
+  for (const s of q.schede) {
+    if ((s.server || '') !== (b.server ? b.server.via : '')) continue
+    if (s.bot !== b.nome && !(s.progetto === 'Bots' && !s.bot && s.percorso === b.casaPercorso)) continue
+    for (const a of s.agenti) {
+      if (a.terminale?.startsWith('orca_session_id:')) continue
+      const nome = [s.progetto, s.nome, a.scheda, a.titolo, NOME_PROGRAMMA[a.tipo] || a.tipo].filter((x, i, v) => x && v.indexOf(x) === i).join(' · ')
+      const disponibile = !s.server && s.percorso && a.da != null && s.terminali > 0 && /^term_[\w.-]+$/.test(a.terminale)
+      const testo = `${nn(righe.length)} ${e(nome)}`
+      const voce = disponibile
+        ? `<button type="button" class="collega terminale"${azApri({ percorso: s.percorso, terminale: a.terminale, da: a.da })} data-k="term:${e(a.terminale)}">${T.ufficio.openTerminal} › ${testo}</button>`
+        : `<span class="muto">${testo} · ${s.server ? T.bot.remoteTerminal : T.bot.noTerminal}</span>`
+      righe.push(`<li>${segno(chiave(a.stato))}${voce}</li>`)
+    }
+  }
+  return righe.length ? `<ul class="righe">${righe.join('')}</ul>` : ''
+}
+
 function tabellaBot(b, ora, n, q, vista) {
   const [k, testo, lavora] = statoBot(b)
   const prove = inSandbox(q).perBot.get(b.id)
@@ -1794,7 +1815,8 @@ function tabellaBot(b, ora, n, q, vista) {
   const automazione = auto ? `${e(auto.nome)} <b class="num">${tra(auto.prossima, ora)}</b> <span class="muto">· ${e(regola(auto.regola))}${auto.controlloPrima ? ` · ${T.bot.runsOnlyIfNeeded}` : ''}${prossime.length > 1 ? ` · ${T.bot.andMore(prossime.length - 1)}` : ''}</span>` : `<span class="muto">${b.automazioni.length ? plurale(b.automazioni.length, ...T.n.automationOff) : T.bot.noAutomations}</span>`
   const detto = chat && chat.ultimoDetto ? `${e(chat.ultimoDetto)}${chat.ultimaAttivita ? ` <span class="muto">(${fa(chat.ultimaAttivita, ora)})</span>` : ''}` : `<span class="muto">${T.bot.nothingRecent}</span>`
 
-  return chiude(`<table class="tab"><tbody>${riga(T.bot.rows.now, adesso)}${riga(T.bot.rows.items, item)}${riga(T.bot.rows.spawned, lavori, !figli.length && !b.subConclusi && !fermi)}${riga(T.bot.rows.next, automazione, !auto)}${riga(T.bot.rows.said, detto, !(chat && chat.ultimoDetto))}</tbody></table>`)
+  const terminali = terminaliBot(b, q)
+  return chiude(`<table class="tab"><tbody>${riga(T.bot.rows.now, adesso)}${riga(T.bot.rows.terminals, terminali, !terminali)}${riga(T.bot.rows.items, item)}${riga(T.bot.rows.spawned, lavori, !figli.length && !b.subConclusi && !fermi)}${riga(T.bot.rows.next, automazione, !auto)}${riga(T.bot.rows.said, detto, !(chat && chat.ultimoDetto))}</tbody></table>`)
 }
 
 const previstoHtml = (nome, n = 0) => `<article class="bot previsto" data-bot="${e(nome)}" tabindex="-1"><span class="tag">${nn(n)} ${T.bot.comingSoonTag}</span>
@@ -2180,18 +2202,21 @@ function mappa(stanze, largo, dati) {
 /** La scheda dell'avatar scelto: chi è, cosa sta facendo, le sue statistiche, e il tasto per andare da lui. */
 function schedaAgente(a, stanza, dati) {
   const k = a.insieme ? 'aspetta' : chiave(a.stato)
-  const bot = a.bot ? dati.q.bot.find((b) => b.nome.toLowerCase() === a.nome.toLowerCase()) : null
+  const bot = a.bot ? dati.q.bot.find((b) => b.nome.toLowerCase() === a.nome.toLowerCase() && (b.server?.via || '') === (a.server || '')) : null
   const bersaglio = versoAgente(a, bot)
   const secondi = a.daSecondi ?? (a.da ? (dati.ora - a.da) / 1000 : null)
   const fa = a.stato === 'aspetta te' && a.domanda ? a.domanda : a.dettaglio
   const tipo = cheCosa(a, dati.q)
   const figli = bot && (bot.figli || []).length ? `<p class="muto">${T.hover.startedAgents(plurale(bot.figli.length, ...T.n.agent), contaFigli(bot.figli).parole)}</p>` : ''
   const altro = [a.scheda && a.scheda !== a.nome ? T.ufficio.tab(a.scheda) : '', a.inSfondo ? T.ufficio.inBackground : '', !a.inOrca && !a.bot ? T.ufficio.outsideOrca : ''].filter(Boolean)
-  const va = siApre(bersaglio) ? `<button type="button" class="tasto"${azApri(bersaglio)}>${a.bot ? T.ufficio.openChat : a.terminale ? T.ufficio.openTerminal : T.ufficio.openInOrca} ›</button>` : `<span class="muto">${T.ufficio.noTab}</span>`
+  const etichetta = bersaglio.terminale ? T.ufficio.openTerminal : a.bot ? T.ufficio.openChat : T.ufficio.openInOrca
+  const va = bersaglio.terminale?.startsWith('orca_session_id:')
+    ? `<span class="muto">${T.bot.noTerminal}</span>`
+    : siApre(bersaglio) ? `<button type="button" class="tasto"${azApri(bersaglio)}>${etichetta} ›</button>` : `<span class="muto">${T.ufficio.noTab}</span>`
   return `<aside class="scheda-agente box c-${k}${SVEGLIO(a) || a.insieme ? ' acceso' : ''}${a.insieme ? ' anche-lavoro' : ''}" id="scheda-agente" aria-label="${e(a.nome)}"><span class="tag">${e(tipo)} · ${e(stanza)}</span><button type="button" class="chiudi" data-scegli="" data-k="scheda:chiudi" aria-label="${T.ufficio.closeCard}" title="${T.ufficio.close}">✕</button>
     <div class="chi">${ritratto({ nome: a.nome, bot: a.bot, ...dati.fotoBot.get(a.nome.toLowerCase()), ...cartDi(a, dati.q), sbx: a.sbx, ctx: ctxDi(a) })}<div><div class="nome taglia">${suServer(a)}${e(nomeBreve(a))}</div>${numeroCtx(a, 'div')}${a.insieme ? `<div class="s">${dueSegni(a.insieme)}</div>` : `<div class="s c-${k}">${segno(k)} ${e(dici(a.stato))}${secondi === null ? '' : T.tempo.forDur(durata(secondi))}${a.statoVecchio ? ` · ${T.fermo.notUpdated}` : ''}</div>`}${suCosa(a, dati.q)}${tastiSandbox(a.sbx, 'scheda')}${fa ? `<div class="fa">${e(fa)}</div>` : `<div class="fa muto">${T.ufficio.nothingToReport}</div>`}</div></div>
     ${dati.q.fonti.motore.spento ? statisticheSenzaStato(a) : statistiche(a, dati.ora)}${figli}${altro.length ? `<p class="meta">${altro.map((t) => `<span>${e(t)}</span>`).join('')}</p>` : ''}
-    <p class="azioni">${va}</p></aside>`
+    <p class="azioni">${va}</p>${bot ? terminaliBot(bot, dati.q) : ''}</aside>`
 }
 
 // ---------- Incroci ----------

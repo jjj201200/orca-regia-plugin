@@ -400,17 +400,23 @@ function vai(dove) {
   return true
 }
 
+let ultimoApri = 0
 async function apriInOrca(d) {
-  let esito
+  const clic = ++ultimoApri
+  let esito, bersaglio
   try {
-    esito = await api.plugin.request('regia.apri', JSON.parse(d.apri))
+    bersaglio = JSON.parse(d.apri)
+    if (bersaglio.terminale?.startsWith('orca_session_id:')) return avviso(T.bot.noTerminal)
+    esito = await api.plugin.request('regia.apri', bersaglio)
   } catch {
     esito = { aperto: false }
   }
+  if (clic !== ultimoApri) return
   if (esito.aperto) {
     if (esito.motivo) avviso(esito.motivo)
     return
   }
+  if (bersaglio?.terminale != null || bersaglio?.da != null) return avviso(bersaglio.server ? T.bot.remoteTerminal : T.pannello.terminalUnavailable)
   // Orca non lo trova: se l'elemento ha un ripiego (la scheda del bot qui nel pannello) si va lì.
   if (d.ripiego && vai(d.ripiego)) avviso(T.pannello.openChatFallback)
   else avviso(esito.motivo || T.pannello.cannotOpen)

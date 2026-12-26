@@ -2372,6 +2372,99 @@ const itemDemo = (n: number, text: string, extra: Record<string, unknown> = {}) 
 /** The `data-apri` targets of the buttons with that class, decoded. */
 const bersagli = (html: string, classe: string) => [...html.matchAll(new RegExp(`<button type="button" class="${classe}" data-apri="([^"]*)"`, 'g'))].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"')))
 
+test('bot cards offer individual terminal sessions in the home and a project, separate from chats', async () => {
+  const V = await import('../panel/viste.js')
+  const q = eightQuadro()
+  for (const s of q.schede) s.terminali = s.agenti.filter((a) => a.terminale?.startsWith('term_')).length
+  const bot = q.bot.find((b) => b.nome === 'Bot2')!
+  const azioni = (html: string) => bersagli(html, 'collega terminale')
+  const scelte = azioni(V.tabelle(q, NOW))
+  assert.deepEqual(scelte.map((b) => [b.percorso, b.terminale]), [[bot.casaPercorso, 'term_wb2'], ['~/work/alpha', 'term_alpha']])
+  assert.deepEqual(azioni(V.ufficio(q, NOW, { scelto: 'bot:Bots/Bot2' })), scelte)
+  const casa = q.schede.find((s) => s.percorso === bot.casaPercorso)!
+  casa.agenti.at(-1)!.terminale = null
+  assert.deepEqual(azioni(V.tabelle(q, NOW)), scelte.slice(1))
+  assert.ok(V.tabelle(q, NOW).includes('No terminal available.'))
+})
+
+test('terminal clicks recheck the local workspace, pane and agent, without a workspace fallback', async () => {
+  const f = finte()
+  const righe = (f.cli['worktree ps --limit 300'] as any).worktrees
+  const web = righe.find((w: any) => w.liveTerminalCount === 2)
+  const [prima, seconda] = web.agents
+  const workspace = { id: web.repo, name: web.displayName, path: web.path, kind: 'worktree', branch: web.branch, hostId: 'local' }
+  web.worktreeId = workspace.id
+  web.terminalVerdict = 'live'
+  prima.hasLivePty = seconda.hasLivePty = true
+  const workspaces = [workspace]
+  const terminals = web.agents.map((a: any) => ({ id: a.address }))
+  const agents = web.agents.map((a: any) => ({ terminalId: a.address, title: a.conversationName, agent: a.agentType, state: a.state, stateStartedAt: a.stateStartedAt }))
+  let focused = true
+  let attesa: Promise<void> | null = null
+  let segnala: (() => void) | undefined
+  const host = mockHost({
+    results: {
+      'workspace.list': () => ({ workspaces, truncated: false }),
+      'terminal.list': async () => {
+        segnala?.()
+        await attesa
+        return { terminals, truncated: false }
+      },
+      'agents.list': () => ({ agents }),
+      'terminal.focus': () => ({ focused }),
+      'workspace.open': { opened: true }, 'notifications.show': { delivered: true }, 'statusBar.update': { ok: true }
+    }
+  })
+  const worker = checked(await mountWorker({ default: (orca) => avvia(orca, f.dip), deactivate }, { host }))
+  attivo = worker
+  const q = await worker.request('regia.aggiorna')
+  const percorso = q.schede.find((s) => s.progetto === web.repo)!.percorso
+  const clic = { percorso, terminale: seconda.address, da: seconda.stateStartedAt }
+  const apri = (b = clic) => worker.request('regia.apri', b)
+  const lanci = f.lanci.length
+  assert.deepEqual(host.callsOf('terminal.focus'), [])
+  assert.deepEqual(await apri(), { aperto: true, come: 'terminale' })
+  assert.deepEqual(host.callsOf('terminal.list'), [{ workspaceId: web.repo }])
+  assert.deepEqual(host.callsOf('agents.list'), [{ workspaceId: web.repo }])
+  for (const b of [{ ...clic, server: 'hub' }, { ...clic, chat: BOTS.nova.home }, { ...clic, terminale: righe[0].agents[0].address }, { ...clic, terminale: '' }, { ...clic, terminale: null }, { ...clic, percorso: HOME }, { ...clic, da: prima.stateStartedAt }]) {
+    assert.equal((await apri(b)).aperto, false)
+  }
+  workspaces.push({ ...workspace, hostId: 'runtime:hub-id' })
+  assert.equal((await apri()).aperto, false)
+  workspaces.pop()
+  workspace.hostId = 'runtime:hub-id'
+  assert.equal((await apri()).aperto, false)
+  workspace.hostId = 'local'
+  workspace.id = web.displayName
+  assert.equal((await apri()).aperto, false)
+  workspace.id = web.repo
+  const pane = terminals.pop()
+  assert.equal((await apri()).aperto, false)
+  terminals.push(pane)
+  agents[1].stateStartedAt = prima.stateStartedAt
+  assert.equal((await apri()).aperto, false)
+  agents[1].stateStartedAt = seconda.stateStartedAt
+  assert.deepEqual(host.callsOf('terminal.focus'), [{ terminalId: seconda.address }])
+  focused = false
+  assert.equal((await apri()).aperto, false)
+  assert.equal(host.callsOf('terminal.focus').length, 2)
+  // Two clicks race: the older request must not take focus back after the newer one.
+  focused = true
+  let continua!: () => void
+  attesa = new Promise<void>((ok) => { continua = ok })
+  const iniziata = new Promise<void>((ok) => { segnala = ok })
+  const primaRichiesta = apri()
+  await iniziata
+  attesa = null
+  const secondaRichiesta = apri({ percorso, terminale: prima.address, da: prima.stateStartedAt })
+  continua()
+  assert.equal((await primaRichiesta).aperto, false)
+  assert.equal((await secondaRichiesta).aperto, true)
+  assert.deepEqual(host.callsOf('terminal.focus').slice(2), [{ terminalId: prima.address }])
+  assert.deepEqual(host.callsOf('workspace.open'), [])
+  assert.equal(f.lanci.length, lanci)
+})
+
 test('an item that mentions a Create bot card gets a callout whose button opens the bot in Orca like any item, and says so', async () => {
   // A bot with the proposed name already exists: nothing claims it was created.
   const q = conItem([itemDemo(1, 'Proposed **Quill** via a **Create bot** card in this chat: please press **Create bot**.')], [{ id: 'bot-quill', name: 'Quill', agent: 'claude', server: { name: 'hub', on: 'hub' } }])

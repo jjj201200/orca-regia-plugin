@@ -15,7 +15,7 @@
 // che riguarda un bot di un server (la domanda riletta, la scelta mandata, la scheda aperta) va a quel server, o niente.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { apriChat, CASE_BOT, comandiARotazione, dipendenzeVere, dividiPercorso, eseguibileBuono, espandi, FILE_DI_CASA, ID_BOT, ID_CHAT, leggiCliAGiri, leggiFoto, leggiFotoDeiServer, leggiItem, leggiMotore, leggiRegistro, leggiSandbox, leggiSchedeDi, mandaRegola, mandaScelta, memoriaCli, memoriaDeposito, SANDBOX, FORSE, type Dipendenze, type Presa } from './fonti'
-import { attesaNuove, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
+import { attesaNuove, barre, botScelteDa, chatDiGruppo, chiaveScelta, DI_CHI_CHIEDE, componi, corto, destinoScelte, fotoDi, gerarchiaDa, improntaRegole, legamiDa, legamiTra, linguaSceltaDa, messaggioScelta, regolePerBot, squadreDi, teamDa, testoAvvisoViolazioni, unisciLegami, violazioniNuove, NOME_SERVER, normaCli, normaDomanda, normaMotore, normaSandbox, orchestratoreTra, proveFinite, quesitiDi, richiestaScelta, schedaPer, schedeApribili, cartellaDi, scelteVive, serverDi, serverLetto, serverSceltoDa, testoAvviso, voceBarra, type FotoBot, type Legame, type ParteCli, type Squadre } from './norma'
 import { EDIZIONE } from './edizione'
 import { impostazioniDa, NOME, type Impostazioni } from './opzioni'
 import type { AnteprimaRegole, Bersaglio, BotScelte, EsitoRegola, EsitoScelta, Gerarchia, LinguaScelta, Prova, Quadro, SceltaInviata, ServerDiBot, ServerScelto, Team } from './protocol'
@@ -1063,6 +1063,46 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     })
   }
 
+  let ultimoClic = 0
+  // Un indirizzo di chat non è un terminale. Un handle vale solo sul suo host:
+  // terminal.focus non prende un server e non deve mai ripiegare su una scheda.
+  async function apriTerminale(b: Bersaglio): Promise<{ aperto: boolean; come?: 'terminale' }> {
+    const no = { aperto: false }
+    const clic = ultimoClic
+    const terminalId = b.terminale
+    if (b.server != null || b.chat != null || b.bot != null || cli.errore) return no
+    if (typeof terminalId !== 'string' || !/^term_[\w.-]+$/.test(terminalId) || typeof b.percorso !== 'string' || !b.percorso) return no
+    const percorso = barre(espandi(b.percorso, dip.casa))
+    const righe = (memoria.grezza?.schede ?? []).filter((w) => !w._server && w.agents?.some((a: any) => a.address === terminalId))
+    const w = righe[0]
+    if (righe.length !== 1 || typeof w.path !== 'string' || barre(w.path) !== percorso || w.addressUnavailable) return no
+    if ([w.hostId, w.identity?.executionHostId].some((h) => h != null && h !== 'local') || (w.environment && w.environment.id !== 'local')) return no
+    const agenti = w.agents.filter((a: any) => a.address === terminalId)
+    const a = agenti[0]
+    if (agenti.length !== 1 || a.restoredUnconfirmed || (b.da !== undefined && b.da !== a.stateStartedAt)) return no
+    // I client meno recenti danno solo il conteggio. Su quelli nuovi serve
+    // anche la conferma della sessione specifica, non basta un'altra aperta.
+    if (!(w.liveTerminalCount > 0) || a.hasLivePty === false) return no
+    if (w.terminalVerdict && (w.terminalVerdict !== 'live' || a.hasLivePty !== true)) return no
+
+    // Non basta il quadro: la scheda potrebbe essere passata a un altro host,
+    // il terminale chiuso o l'agente sostituito nel frattempo.
+    try {
+      const { workspaces, truncated } = await orca.host.call('workspace.list')
+      const qui = workspaces.filter((s) => (s.hostId === 'local' || s.hostId === null) && barre(s.path) === percorso && (!w.worktreeId || s.id === w.worktreeId))
+      if (truncated || qui.length !== 1 || workspaces.filter((s) => s.id === qui[0].id).length !== 1) return no
+      const workspaceId = qui[0].id
+      const [lista, attivi] = await Promise.all([orca.host.call('terminal.list', { workspaceId }), orca.host.call('agents.list', { workspaceId })])
+      const presenti = attivi.agents.filter((g) => g.terminalId === terminalId)
+      if (lista.terminals.filter((t) => t.id === terminalId).length !== 1 || presenti.length !== 1) return no
+      if (presenti[0].stateStartedAt !== a.stateStartedAt || presenti[0].agent !== a.agentType || clic !== ultimoClic || !viva) return no
+      if ((await orca.host.call('terminal.focus', { terminalId })).focused) return { aperto: true, come: 'terminale' }
+    } catch {
+      // Nessuna finestra, terminale sparito o API non disponibile.
+    }
+    return no
+  }
+
   /**
    * Un clic su «open chat» o «answer in <bot>'s chat»: la chat si apre con `bot chats open` (un comando dell'elenco fisso),
    * sul computer dove vive il bot. Il bot dev'essere uno di quelli che `bot list` ha dato, sul computer che il pannello dice;
@@ -1071,6 +1111,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
    * casa del bot, come prima di questo comando, e se la chat non si è aperta lo si dice.
    */
   async function apri(b: Bersaglio): Promise<{ aperto: boolean; come?: 'terminale' | 'scheda' | 'chat'; motivo?: string }> {
+    ultimoClic++
+    if (b?.terminale != null || b?.da != null) return apriTerminale(b)
     const chat = typeof b?.chat === 'string' && ID_CHAT.test(b.chat) ? b.chat : ''
     const server = typeof b?.server === 'string' && NOME_SERVER.test(b.server) ? b.server : ''
     const suo = chat && typeof b?.bot === 'string' && ID_BOT.test(b.bot) ? (memoria.grezza?.bots ?? []).find((x: any) => String(x?.id).toLowerCase() === String(b.bot).toLowerCase() && (serverDi(x)?.via ?? '') === server) : undefined
@@ -1084,9 +1126,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     return casa.aperto ? { ...casa, motivo: `Opened ${nome}'s workspace, not the chat: ${esito.motivo}.` } : casa
   }
 
-  async function apriScheda(b: Bersaglio): Promise<{ aperto: boolean; come?: 'terminale' | 'scheda'; motivo?: string }> {
+  async function apriScheda(b: Bersaglio): Promise<{ aperto: boolean; come?: 'scheda'; motivo?: string }> {
     const nonTrovato = { aperto: false, motivo: 'Cannot find this tab in Orca.' }
-    const terminale = typeof b?.terminale === 'string' && /^[\w:.-]{1,120}$/.test(b.terminale) ? b.terminale : null
     // Il server abbinato su cui sta la cosa da aprire; vuoto: questo computer.
     const server = typeof b?.server === 'string' ? b.server : ''
     if (server && !NOME_SERVER.test(server)) return nonTrovato
@@ -1095,13 +1136,6 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     // Un bot di un server di cui qui non si sa la casa: la si cerca, per nome, tra le cartelle del suo server.
     const idBot = server && typeof b?.bot === 'string' && ID_BOT.test(b.bot) ? b.bot : ''
     const nomeBot = idBot ? String((memoria.grezza?.bots ?? []).find((x: any) => String(x?.id) === idBot && serverDi(x)?.via === server)?.name ?? '') : ''
-    if (terminale) {
-      try {
-        if ((await orca.host.call('terminal.focus', { terminalId: terminale })).focused) return { aperto: true, come: 'terminale' }
-      } catch {
-        // Il terminale non c'è più o Orca non lo riconosce: si ripiega sulla scheda.
-      }
-    }
     if (percorso || nomeBot) {
       if (!schedeApi.length) {
         try {
