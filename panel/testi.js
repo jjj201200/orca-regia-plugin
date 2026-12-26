@@ -644,6 +644,8 @@ const TESTI = {
     ruleBase: 'Always: each bot reports to the level right above it, in its own team; the first level of bots reports to you.',
     ruleSkip: 'a bot may also write above the level it reports to (for example a worker straight to you)',
     rulePeers: 'bots on the same level of a team may write to each other',
+    peerLead: 'cross-team lead',
+    peerLeadHelp: 'With this box checked and “only the leads” selected, bots marked “cross-team lead” on the same level may also write to each other across teams. Both need the mark. Who they report to stays the same.',
     ruleTeams: 'Between teams',
     teamsLeads: 'only the leads write to each other',
     teamsAll: 'every bot may write to every bot',

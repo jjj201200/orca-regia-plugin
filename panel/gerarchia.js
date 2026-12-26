@@ -47,7 +47,13 @@ export function botSpostato(q, bot, verso, adesso = Date.now()) {
 }
 
 /** La gerarchia del quadro com'è da modificare: livelli e regole, senza l'ora. Null: non ce n'è una. */
-const bozza = (q) => (q.gerarchia ? { livelli: q.gerarchia.livelli.map((l) => ({ nome: l.nome, membri: [...l.membri] })), regole: { ...REGOLE, ...q.gerarchia.regole } } : null)
+function bozza(q) {
+  if (!q.gerarchia) return null
+  const livelli = q.gerarchia.livelli.map((l) => ({
+    nome: l.nome, membri: [...l.membri], ...(l.leadPari ? { leadPari: [...l.leadPari] } : {})
+  }))
+  return { livelli, regole: { ...REGOLE, ...q.gerarchia.regole } }
+}
 
 /** Chi fa da lead in un team quando non lo si è detto: chi tiene la coda, se è lì; altrimenti chi si scrive con più bot del team; altrimenti il primo. */
 function leadDi(q, t) {
@@ -71,7 +77,10 @@ export function presetTreLivelli(q) {
 export function botNelLivello(q, bot, livello) {
   const g = bozza(q)
   if (!g || !q.bot.some((b) => b.id === bot) || !(livello === SENZA_LIVELLO || (Number.isInteger(livello) && livello >= 1 && livello < g.livelli.length))) return null
-  for (const l of g.livelli) l.membri = l.membri.filter((id) => id !== bot)
+  for (const [i, l] of g.livelli.entries()) {
+    l.membri = l.membri.filter((id) => id !== bot)
+    if (i !== livello && l.leadPari) l.leadPari = l.leadPari.filter((id) => id !== bot)
+  }
   if (livello !== SENZA_LIVELLO) g.livelli[livello].membri.push(bot)
   return g
 }
@@ -107,6 +116,15 @@ export function livelloTolto(q, i) {
   const g = bozza(q)
   if (!g || i < 1 || i >= g.livelli.length || g.livelli.length <= 2) return null
   g.livelli.splice(i, 1)
+  return g
+}
+
+export function leadPariCambiato(q, bot, scelto) {
+  const g = bozza(q)
+  const livello = postiDi(q).get(bot)?.livello
+  if (!g || !livello || !q.bot.some((b) => b.id === bot)) return null
+  const l = g.livelli[livello]
+  l.leadPari = l.membri.filter((id) => id === bot ? scelto : l.leadPari?.includes(id))
   return g
 }
 
@@ -161,7 +179,10 @@ function sezioneLivelli(q) {
   }
   const team = teamDi(q), per = botPerId(q), posti = postiDi(q)
   const voci = [...g.livelli.map((l, i) => [i, l.nome]).slice(1), [SENZA_LIVELLO, G.noLevel]]
-  const pedina = (b, livello) => `<li class="pedina" draggable="true" data-ger-bot="${e(b.id)}">${faccia(b)}<span class="nome taglia">${e(nomeBreve(b))}</span>${menu(`data-ger-campo="livello-di" data-id="${e(b.id)}" data-k="livello-di:${e(b.id)}"`, voci, livello, G.levelOf(b.nome))}</li>`
+  const pedina = (b, livello) => {
+    const lead = livello === SENZA_LIVELLO ? '' : `<label class="spunta"><input type="checkbox" data-ger-campo="lead-pari" data-id="${e(b.id)}" data-k="lead-pari:${e(b.id)}"${g.livelli[livello].leadPari?.includes(b.id) ? ' checked' : ''} /> ${G.peerLead}<span class="suono"> ${e(b.nome)}</span></label>`
+    return `<li class="pedina" draggable="true" data-ger-bot="${e(b.id)}">${faccia(b)}<span class="nome taglia">${e(nomeBreve(b))}</span>${menu(`data-ger-campo="livello-di" data-id="${e(b.id)}" data-k="livello-di:${e(b.id)}"`, voci, livello, G.levelOf(b.nome))}${lead}</li>`
+  }
   // Dentro un livello i bot stanno divisi per team, quando i team sono più d'uno.
   const perTeam = (ids, livello) => {
     const gruppi = team.map((t) => [t, ids.filter((id) => t.bot.includes(id)).map((id) => per.get(id)).filter(Boolean)]).filter(([, suoi]) => suoi.length)
@@ -186,6 +207,7 @@ function sezioneLivelli(q) {
       <p class="muto">${G.ruleBase}</p>
       ${spunta('salti', G.ruleSkip)}
       ${spunta('traPari', G.rulePeers)}
+      <p class="muto">${G.peerLeadHelp}</p>
       <div class="tra-team"><span>${G.ruleTeams}</span>${menu('data-ger-campo="regola" data-id="traTeam" data-k="regola:traTeam"', [['lead', G.teamsLeads], ['tutti', G.teamsAll], ['nessuno', G.teamsNone]], r.traTeam, G.ruleTeams)}</div>
     </fieldset>
     ${catene(q) ? `<ul class="catene">${catene(q)}</ul>` : ''}`

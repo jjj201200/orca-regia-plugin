@@ -5,9 +5,10 @@ import { afterEach, assert, mockHost, mountWorker, test } from 'orca/testing'
 import { readFileSync } from 'node:fs'
 import { BOTS, HOME, demoCli, demoHomes, demoSandbox, demoState } from '../demo/demo.mjs'
 import { argomentiDi, argomentiSforzo, cliDiLinux, cliDiWindows, COMANDI, envPerLaCli, eseguibileBuono, eseguibiliCli, leggiCliAGiri, leggiMascotta, leggiPfp, leggiRegistro, leggiSandbox, mascotteOrca, memoriaCli, ORCA_APP, RIPROVA_BOT_MS, RIPROVA_SERVER_MS, MASSIMO_SFORZI, RIPROVA_SFORZO_MS, SCADENZA_SFORZO_MS, SFORZI_INSIEME, type Dipendenze, type Posto } from './fonti'
-import { componi, componiCoda, leggiTitolo, normaCli, normaMotore, normaSandbox, offertaCreaBot, orchestratoreTra, ordinaProgetti, proveFinite, serverDi, testoAvviso, voceBarra } from './norma'
+import { componi, componiCoda, gerarchiaDa, leggiTitolo, normaCli, normaMotore, normaSandbox, offertaCreaBot, orchestratoreTra, ordinaProgetti, proveFinite, puoScrivere, regolePerBot, riportaA, serverDi, testoAvviso, violazioni, voceBarra } from './norma'
 import { impostazioniDa, NEUTRE, NOME, type Opzioni } from './opzioni'
 import { avvia, deactivate, GIRO_A_RIPOSO_MS, GIRO_CLI_MS } from './worker'
+import type { Team } from './protocol'
 
 const NOW = Date.UTC(2026, 5, 10, 12, 0, 0)
 const con = (o: Partial<Opzioni>): Opzioni => ({ ...NEUTRE, ...o })
@@ -251,6 +252,106 @@ async function monta(f: Finte, settings: Record<string, unknown> = {}, storage: 
   attivo = worker
   return { host, worker: checked(worker) }
 }
+
+// Atlas and Nova exchange m1 and m2 in the demo. Only Nova reports to another bot.
+function peerTeams() {
+  const { atlas, nova, echo, sage, bolt } = BOTS
+  const team: Team[] = [
+    { id: 'a', nome: 'A', origine: 'manuale', bot: [atlas.id, bolt.id] },
+    { id: 'b', nome: 'B', origine: 'manuale', bot: [echo.id, nova.id, sage.id] }
+  ]
+  const livelli = [
+    { nome: 'Owner', membri: [] },
+    { nome: 'Director', membri: [echo.id] },
+    { nome: 'Lead', membri: [atlas.id, nova.id, sage.id] },
+    { nome: 'Worker', membri: [bolt.id] }
+  ]
+  const gerarchia = gerarchiaDa({ livelli, regole: { salti: false, traPari: true, traTeam: 'lead' } })!
+  return { ...quadro(), team, gerarchia }
+}
+
+test('only two designated peers gain contact, in both directions, without changing the reporting tree', async () => {
+  const V = await import('../panel/viste.js')
+  const q = peerTeams(), { team, gerarchia: old } = q
+  const { atlas, nova, echo, bolt } = BOTS
+  const marked = structuredClone(old)
+  marked.livelli[2].leadPari = [atlas.id, nova.id]
+  marked.livelli[3].leadPari = [bolt.id]
+  assert.equal(puoScrivere(old, team, atlas.id, nova.id), false)
+  assert.equal(puoScrivere(marked, team, atlas.id, echo.id), true)
+  assert.deepEqual(riportaA(marked, team, nova.id), { proprietario: false, bot: [echo.id] })
+  const ids = team.flatMap((t) => t.bot)
+  for (const traTeam of ['lead', 'tutti', 'nessuno'] as const) for (const traPari of [true, false]) for (const salti of [true, false]) {
+    const regole = { traTeam, traPari, salti }
+    for (const da of ids) for (const a of ids) {
+      const peers = (da === atlas.id && a === nova.id) || (da === nova.id && a === atlas.id)
+      const prima = puoScrivere({ ...old, regole }, team, da, a)
+      assert.equal(puoScrivere({ ...marked, regole }, team, da, a), prima || (peers && traPari && traTeam === 'lead'))
+    }
+  }
+  const tree = (g: typeof old) => V.flusso({ ...q, gerarchia: g, violazioni: violazioni(g, team, q.bot, q.messaggi) }, NOW).albero
+  const before = tree(old), after = tree(marked)
+  assert.deepEqual(after.team, before.team)
+  assert.deepEqual(after.fuori, before.fuori.filter((v) => !(v.da === atlas.id && v.a === nova.id) && !(v.da === nova.id && v.a === atlas.id)))
+  assert.equal(before.fuori.length - after.fuori.length, 2)
+  assert.ok(after.fuori.some((v) => v.da === atlas.id && v.a === BOTS.sage.id))
+  const rules = (g: typeof old) => regolePerBot(g, team, q.bot, NOW)
+  const orig = rules(old), next = rules(marked)
+  assert.deepEqual(next.filter((r, i) => r.impronta !== orig[i].impronta).map((r) => r.nome), ['Atlas', 'Nova'])
+  assert.match(next.find((r) => r.nome === 'Atlas')!.corpo, /Other teams: write only to their leads \(Echo and Nova\)\./)
+  assert.match(next.find((r) => r.nome === 'Nova')!.corpo, /Report to: Echo\.[\s\S]*Other teams: write only to their leads \(Atlas\)\./)
+})
+
+test('two designated leads with managers can write to one another but not to the other manager', () => {
+  const { gerarchia: g, team } = peerTeams()
+  const { atlas, nova, pixel, echo } = BOTS
+  team[0].bot.push(pixel.id)
+  g.livelli[1].membri.push(pixel.id)
+  g.livelli[2].leadPari = [atlas.id, nova.id]
+  assert.equal(puoScrivere(g, team, atlas.id, nova.id), true)
+  assert.equal(puoScrivere(g, team, nova.id, atlas.id), true)
+  assert.equal(puoScrivere(g, team, atlas.id, echo.id), false)
+  assert.equal(puoScrivere(g, team, nova.id, pixel.id), false)
+})
+
+test('peer designations stay with members of one level and can be cleared', async () => {
+  const G = await import('../panel/gerarchia.js')
+  const q = peerTeams(), { atlas, echo, nova, pixel } = BOTS
+  assert.equal(G.leadPariCambiato(q, pixel.id, true), null)
+  const one = G.leadPariCambiato(q, atlas.id, true)
+  assert.equal(puoScrivere(one, q.team, atlas.id, nova.id), false)
+  one.livelli[2].leadPari.push(atlas.id, echo.id, pixel.id, null)
+  q.gerarchia = gerarchiaDa(one)!
+  assert.deepEqual(q.gerarchia.livelli[2].leadPari, [atlas.id])
+  const moved = G.botNelLivello(q, atlas.id, 1)
+  assert.equal(gerarchiaDa(moved)!.livelli.some((l) => l.leadPari), false)
+  assert.deepEqual(gerarchiaDa(G.leadPariCambiato(q, atlas.id, false)), peerTeams().gerarchia)
+  assert.deepEqual(q.gerarchia.livelli[2].leadPari, [atlas.id])
+})
+
+test('the hierarchy saves and reloads both marks, previews the rule and sends nothing', async () => {
+  const G = await import('../panel/gerarchia.js')
+  const q = peerTeams(), f = finte()
+  const a = await monta(f, {}, { 'team.manuali': q.team, gerarchia: q.gerarchia })
+  await a.worker.request('regia.aggiorna')
+  for (const b of [BOTS.atlas, BOTS.nova]) {
+    const gerarchia = G.leadPariCambiato(q, b.id, true)
+    q.gerarchia = (await a.worker.request('regia.gerarchia.salva', { gerarchia })).gerarchia
+  }
+  await a.worker.deactivate()
+  const g = finte(), { worker } = await monta(g, {}, a.host.data().storage)
+  const saved = await worker.request('regia.gerarchia.leggi')
+  assert.deepEqual(saved.gerarchia.livelli[2].leadPari, [BOTS.atlas.id, BOTS.nova.id])
+  const anteprima = await worker.request('regia.gerarchia.applica', {})
+  const html = G.gerarchia({ ...q, ...saved }, NOW, { ger: { anteprima } })
+  assert.equal((html.match(/data-k="lead-pari:[^"]+" checked/g) || []).length, 2)
+  assert.match(html, /Other teams: write only to their leads \(Atlas\)\./)
+  const gerarchia = G.leadPariCambiato(q, BOTS.nova.id, false)
+  await worker.request('regia.gerarchia.salva', { gerarchia })
+  assert.deepEqual((await worker.request('regia.gerarchia.leggi')).gerarchia.livelli[2].leadPari, [BOTS.atlas.id])
+  assert.notEqual((await worker.request('regia.gerarchia.applica', {})).impronta, anteprima.impronta)
+  assert.deepEqual([...f.invii, ...g.invii], [])
+})
 
 test('the CLI is launched with an environment that has APPDATA on Windows, where the worker has none', () => {
   // Orca starts the worker with a reduced environment: on Windows there is no APPDATA, and the CLI

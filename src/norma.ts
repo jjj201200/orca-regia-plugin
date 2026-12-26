@@ -2206,7 +2206,10 @@ export function gerarchiaDa(x: unknown, salvata?: number): Gerarchia | null {
       if (!presi.has(id)) membri.push(id)
       presi.add(id)
     }
-    livelli.push({ nome, membri })
+    // Solo gli id ancora presenti in questo livello. Un cambio di livello toglie la designazione.
+    const scelti = new Set(Array.isArray(l.leadPari) && l.leadPari.length <= 200 ? l.leadPari : [])
+    const leadPari = membri.filter((id) => scelti.has(id))
+    livelli.push({ nome, membri, ...(leadPari.length ? { leadPari } : {}) })
   }
   const r = g.regole ?? {}
   const quando = salvata ?? (typeof g.salvata === 'number' && Number.isFinite(g.salvata) ? g.salvata : 0)
@@ -2245,7 +2248,9 @@ export function puoScrivere(g: Gerarchia, team: Team[], da: string, a: string, p
   if (x.team !== y.team) {
     if (g.regole.traTeam === 'tutti') return true
     if (g.regole.traTeam === 'nessuno') return false
-    // Solo tra chi nel suo team non ha nessun bot sopra.
+    const lead = g.livelli[x.livello].leadPari
+    if (g.regole.traPari && x.livello === y.livello && lead?.includes(da) && lead.includes(a)) return true
+    // Resta il contatto tra chi nel suo team non ha nessun bot sopra.
     return Boolean(riportaA(g, team, da, posti)?.proprietario && riportaA(g, team, a, posti)?.proprietario)
   }
   if (x.livello === y.livello) return g.regole.traPari
@@ -2328,7 +2333,10 @@ export function regolePerBot(g: Gerarchia, team: Team[], bot: Bot[], quando: num
     const sotto = nomi(bot.filter((x) => x.id !== b.id && riportaA(g, team, x.id, posti)?.bot.includes(b.id)).map((x) => x.id))
     const pari = nomi(g.livelli[suo.livello].membri.filter((id) => id !== b.id && posti.get(id)?.team === suo.team))
     const altri = team.filter((x) => x.id !== t.id && x.bot.some((id) => posti.has(id)))
-    const leadAltrui = nomi(altri.flatMap((x) => x.bot.filter((id) => riportaA(g, team, id, posti)?.proprietario)))
+    const contatti = g.regole.traTeam === 'lead' && (sopra.proprietario || g.livelli[suo.livello].leadPari?.includes(b.id))
+      ? altri.flatMap((x) => x.bot.filter((id) => posti.has(id) && puoScrivere(g, team, b.id, id, posti)))
+      : []
+    const leadAltrui = nomi(contatti)
     const righe = [
       `Your owner set a reporting structure in the Regia hierarchy builder and clicked “Apply to bots”. Please follow it from now on.`,
       ``,
@@ -2342,7 +2350,7 @@ export function regolePerBot(g: Gerarchia, team: Team[], bot: Bot[], quando: num
         ? [
             g.regole.traTeam === 'tutti'
               ? `Other teams (${elencoNomi(altri.map((x) => rigaPulita(x.nome, 40)))}): you may write to their bots.`
-              : g.regole.traTeam === 'lead' && sopra.proprietario
+              : g.regole.traTeam === 'lead' && (sopra.proprietario || leadAltrui.length > 0)
                 ? `Other teams: write only to their leads${leadAltrui.length ? ` (${elencoNomi(leadAltrui)})` : ''}.`
                 : `Other teams (${elencoNomi(altri.map((x) => rigaPulita(x.nome, 40)))}): do not write to their bots${capi.length ? `, go through ${tramite}` : ''}.`
           ]

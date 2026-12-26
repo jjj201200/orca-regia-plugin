@@ -572,6 +572,8 @@ async function gestoGerarchia(d) {
   }
 }
 
+// Ogni salvataggio sostituisce la gerarchia intera. Due spunte ravvicinate devono partire dal quadro aggiornato.
+let salvataggiRegole = Promise.resolve()
 // I campi della vista Hierarchy: il nome di un team o di un livello, il team o il livello di un bot, una regola.
 document.addEventListener('change', (evento) => {
   const el = evento.target instanceof Element && 'gerCampo' in evento.target.dataset ? evento.target : null
@@ -581,7 +583,11 @@ document.addEventListener('change', (evento) => {
   else if (d.gerCampo === 'team-bot') void salvaTeam(GER.botSpostato(quadro, d.id, el.value))
   else if (d.gerCampo === 'livello-nome') void salvaGerarchia(oNiente(GER.livelloRinominato(quadro, Number(d.i), el.value)))
   else if (d.gerCampo === 'livello-di') void salvaGerarchia(oNiente(GER.botNelLivello(quadro, d.id, Number(el.value))))
-  else if (d.gerCampo === 'regola') void salvaGerarchia(oNiente(GER.regolaCambiata(quadro, d.id, el.type === 'checkbox' ? el.checked : el.value)))
+  else if (d.gerCampo === 'lead-pari' || d.gerCampo === 'regola') {
+    const cambia = d.gerCampo === 'lead-pari' ? GER.leadPariCambiato : GER.regolaCambiata
+    const valore = el.type === 'checkbox' ? el.checked : el.value
+    salvataggiRegole = salvataggiRegole.then(() => quadro && salvaGerarchia(oNiente(cambia(quadro, d.id, valore))))
+  }
 })
 
 // Trascinare: un bot su un livello lo mette lì; un livello su un altro ne prende il posto. Da tastiera le stesse

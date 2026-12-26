@@ -421,7 +421,7 @@ export type Prova = {
 export type Team = { id: string; nome: string; bot: string[]; origine: 'auto' | 'manuale' }
 
 /** Un livello della gerarchia: il suo nome («Lead») e gli id dei bot che ci stanno. Il primo livello è chi usa il pannello, e non ha bot. */
-export type Livello = { nome: string; membri: string[] }
+export type Livello = { nome: string; membri: string[]; leadPari?: string[] }
 
 /**
  * Chi può scrivere a chi. La regola di base non si spegne: ogni bot riporta al livello subito sopra, nel suo team
@@ -430,9 +430,9 @@ export type Livello = { nome: string; membri: string[] }
 export type RegoleGerarchia = {
   /** Un bot può scrivere anche più su del livello a cui riporta (per esempio un worker a chi usa il pannello). Falso: passa da chi gli sta sopra. */
   salti: boolean
-  /** Due bot dello stesso livello e dello stesso team si possono scrivere. */
+  /** Sullo stesso livello si scrivono i compagni di team e, con `lead`, i leadPari di team diversi. */
   traPari: boolean
-  /** Tra team diversi: `tutti` si scrivono liberamente, `lead` solo i bot del primo livello di bot, `nessuno` mai. */
+  /** Tra team diversi: `tutti` liberamente, `lead` tra i capi dei team o tra i leadPari, `nessuno` mai. */
   traTeam: 'tutti' | 'lead' | 'nessuno'
 }
 

@@ -618,6 +618,8 @@ export const ZH = {
     ruleBase: '始终如此：每个 Bot 向本团队里上一层汇报；第一层 Bot 向你汇报。',
     ruleSkip: 'Bot 也可以越过它汇报的那一层往上写（例如 Worker 直接写给你）',
     rulePeers: '同一团队里同一层的 Bot 可以互相写消息',
+    peerLead: '跨组负责人',
+    peerLeadHelp: '勾选此项且团队之间仅允许负责人互相写消息时，同一层的两个 Bot 如都标为“跨组负责人”，也可以跨团队互相写消息。汇报关系不变。',
     ruleTeams: '团队之间',
     teamsLeads: '只有负责人之间互相写',
     teamsAll: '每个 Bot 都可以写给任何 Bot',
