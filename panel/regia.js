@@ -838,11 +838,38 @@ function nascondiFumetto() {
   sotto = null
   fumetto.hidden = true
 }
-function mettiFumetto(x, y, sopraDi = y) {
-  const l = fumetto.offsetWidth, a = fumetto.offsetHeight
-  const giu = y + 16 + a <= innerHeight - 4
-  fumetto.style.left = Math.max(4, Math.min(x + 12, innerWidth - l - 4)) + 'px'
-  fumetto.style.top = Math.max(4, giu ? y + 16 : sopraDi - a - 10) + 'px'
+function mettiFumetto(el, puntatore) {
+  // Il riquadro fisso è nel body, fuori dall'SVG. Tutte le misure sono nel sistema di getBoundingClientRect.
+  const v = window.visualViewport
+  const bordo = 4
+  const sx = (v?.offsetLeft ?? 0) + bordo, su = (v?.offsetTop ?? 0) + bordo
+  const dx = sx + (v?.width ?? document.documentElement.clientWidth) - 2 * bordo
+  const giu = su + (v?.height ?? document.documentElement.clientHeight) - 2 * bordo
+  const zoom = fumetto.currentCSSZoom || 1
+  // Con width: max-content la misura non dipende dal left del fumetto precedente.
+  fumetto.style.maxWidth = Math.min(250, (dx - sx) / zoom) + 'px'
+  fumetto.style.maxHeight = (giu - su) / zoom + 'px'
+  const { width: l, height: a } = fumetto.getBoundingClientRect()
+  // Su un nodo il fumetto resta fermo. Sui fili, anche molto lunghi, segue il puntatore.
+  const r = !puntatore || el.matches('.nodo') ? el.getBoundingClientRect()
+    : new DOMRect(puntatore.clientX, puntatore.clientY, 0, 0)
+  let x, y = r.top + (r.height - a) / 2
+  if (r.right + 12 + l <= dx) x = r.right + 12
+  else if (r.left - 12 - l >= sx) x = r.left - 12 - l
+  else {
+    // Nel pannello stretto, sopra o sotto il nodo senza sacrificare la larghezza.
+    x = r.left + (r.width - l) / 2
+    y = r.bottom + 8
+    if (y + a > giu && r.top - su > giu - r.bottom) y = r.top - 8 - a
+  }
+  // Il fumetto non intercetta né clic né rotella. Se è più alto della finestra, si legge
+  // il resto scendendo col mouse nella metà inferiore del nodo, o con le frecce da tastiera.
+  const extra = fumetto.scrollHeight - fumetto.clientHeight
+  if (extra > 0 && puntatore && r.height) {
+    fumetto.scrollTop = extra * (puntatore.clientY - r.top - r.height / 2) / (0.4 * r.height)
+  }
+  fumetto.style.left = Math.max(sx, Math.min(x, dx - l)) / zoom + 'px'
+  fumetto.style.top = Math.max(su, Math.min(y, giu - a)) / zoom + 'px'
 }
 function mostraFumetto(el) {
   if (sotto === el) return
@@ -854,6 +881,7 @@ function mostraFumetto(el) {
     return r
   }))
   fumetto.hidden = false
+  fumetto.scrollTop = 0
 }
 const conInfo = (bersaglio) => (bersaglio instanceof Element ? bersaglio.closest('[data-info]') : null)
 document.addEventListener('pointermove', (evento) => {
@@ -861,18 +889,32 @@ document.addEventListener('pointermove', (evento) => {
   const el = conInfo(evento.target)
   if (!el) return void (sotto && !sotto.matches(':focus-visible') && nascondiFumetto())
   mostraFumetto(el)
-  mettiFumetto(evento.clientX, evento.clientY)
+  mettiFumetto(el, evento)
 })
 document.addEventListener('pointerleave', nascondiFumetto)
 document.addEventListener('focusin', (evento) => {
   const el = conInfo(evento.target)
   if (!el || !el.matches(':focus-visible')) return
   mostraFumetto(el)
-  const r = el.getBoundingClientRect()
-  mettiFumetto(r.left + r.width / 2 - fumetto.offsetWidth / 2 - 12, r.bottom - 8, r.top)
+  mettiFumetto(el)
 })
 document.addEventListener('focusout', nascondiFumetto)
+document.addEventListener('keydown', (evento) => {
+  if (evento.key !== 'ArrowDown' && evento.key !== 'ArrowUp') return
+  if (!sotto?.matches('.nodo:focus-visible') || evento.altKey || evento.ctrlKey || evento.metaKey || evento.shiftKey) return
+  const prima = fumetto.scrollTop
+  fumetto.scrollTop += evento.key === 'ArrowDown' ? 40 : -40
+  if (fumetto.scrollTop !== prima) evento.preventDefault()
+})
 addEventListener('scroll', nascondiFumetto, { passive: true })
+window.visualViewport?.addEventListener('scroll', nascondiFumetto)
+function ridimensionaFumetto() {
+  if (!sotto) return
+  if (!sotto.getClientRects().length || !sotto.matches(':hover, :focus-visible')) return nascondiFumetto()
+  mettiFumetto(sotto)
+}
+addEventListener('resize', ridimensionaFumetto)
+window.visualViewport?.addEventListener('resize', ridimensionaFumetto)
 
 // A pagina nascosta (un'altra scheda, la finestra ridotta a icona, lo schermo spento) non si legge e non si
 // disegna: un avviso di dati nuovi resta segnato, e al ritorno si richiede il quadro una volta.
